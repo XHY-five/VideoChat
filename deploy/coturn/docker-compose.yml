@@ -1,0 +1,13 @@
+# coturn(STUN/TURN)部署
+# 3478 为 STUN/TURN 控制端口,49160-49200 为 TURN 中继端口段
+services:
+  coturn:
+    image: coturn/coturn:latest
+    container_name: coturn
+    restart: unless-stopped
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      - "49160-49200:49160-49200/udp"
+    volumes:
+      - ./turnserver.conf:/etc/coturn/turnserver.conf:ro

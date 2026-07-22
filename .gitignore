@@ -1,0 +1,112 @@
+# CMake build trees and generated metadata
+/build/
+/build-*/
+/cmake-build-*/
+/out/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+install_manifest.txt
+CTestTestfile.cmake
+Testing/
+_deps/
+compile_commands.json
+*.ninja
+.ninja_*
+
+# Compiled C/C++ artifacts
+*.o
+*.obj
+*.lo
+*.a
+*.lib
+*.dll
+*.so
+*.dylib
+*.exe
+*.exp
+*.ilk
+*.idb
+*.iobj
+*.ipdb
+*.pdb
+*.pch
+*.res
+*.tlog
+*.lastbuildstate
+
+# Qt generated files and deployment output
+*_autogen/
+moc_*.cpp
+ui_*.h
+qrc_*.cpp
+.qmake.stash
+*.pro.user
+*.pro.user.*
+CMakeLists.txt.user
+CMakeLists.txt.user.*
+.qtc_clangd/
+/windeployqt/
+
+# Visual Studio, VS Code, CLion and other IDE state
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.VC.db
+*.VC.opendb
+CMakeUserPresets.json
+
+# Local dependency checkouts and package caches
+/deps/
+/extern/
+/third_party/
+/webrtc/
+node_modules/
+.cache/
+
+# Logs, temporary files and crash dumps
+*.log
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+*.dmp
+*.stackdump
+
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Environment variables, credentials and certificates
+.env
+.env.*
+!.env.example
+!**/.env.example
+secrets/
+**/secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+
+# Machine-specific deployment configuration
+/deploy/coturn/turnserver.conf
+/deploy/janus/janus.jcfg
+/deploy/**/docker-compose.override.yml
+/deploy/**/*.local.conf
+/deploy/**/*.local.jcfg
+
+# Local Codex/agent state
+/.codex/
+/.agents/
+
+# Personal code-reading notes
+/reading-notes/

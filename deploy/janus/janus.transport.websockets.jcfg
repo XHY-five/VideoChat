@@ -1,0 +1,6 @@
+# WebSocket 传输:客户端信令入口(子协议必须为 janus-protocol)
+general: {
+    ws = true
+    ws_port = 8188
+    wss = false        # 演示环境不开 TLS;生产应启用 wss + 证书
+}

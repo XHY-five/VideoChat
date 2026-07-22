@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VideoChat Web</title>
+<style>
+  /* 移动端优先的简洁布局:上方控制条,下方视频宫格 */
+  body { margin: 0; font-family: sans-serif; background: #14181d; color: #eee; }
+  #login { padding: 16px; display: flex; flex-direction: column; gap: 10px; max-width: 420px; margin: auto; }
+  input, button { padding: 10px; font-size: 16px; border-radius: 6px; border: 1px solid #444;
+                  background: #202830; color: #eee; }
+  button { background: #2d6cdf; border: none; }
+  button:disabled { background: #555; }
+  #status { color: #f66; min-height: 1.2em; }
+  #room { display: none; padding: 8px; }
+  #grid { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(45%, 1fr)); }
+  .tile { position: relative; background: #202830; border-radius: 6px; overflow: hidden; }
+  .tile video { width: 100%; display: block; aspect-ratio: 4/3; object-fit: cover; }
+  .tile .name { position: absolute; left: 6px; bottom: 6px; background: rgba(0,0,0,.55);
+                padding: 2px 8px; border-radius: 4px; font-size: 13px; }
+  #bar { display: flex; gap: 8px; margin-bottom: 8px; }
+  #bar button { flex: 1; }
+</style>
+</head>
+<body>
+<div id="login">
+  <h3>VideoChat Web(Janus SFU)</h3>
+  <input id="server" value="">
+  <input id="roomId" value="1001" placeholder="房间号(数字)">
+  <input id="nick" placeholder="昵称">
+  <button id="joinBtn" onclick="join()">加入房间</button>
+  <div id="status"></div>
+</div>
+<div id="room">
+  <div id="bar">
+    <button id="camBtn" onclick="toggleCam()">摄像头:开</button>
+    <button id="micBtn" onclick="toggleMic()">麦克风:开</button>
+    <button onclick="location.reload()">离开</button>
+  </div>
+  <div id="grid"></div>
+</div>
+
+<script src="adapter.js"></script>
+<script src="janus.js"></script>
+<script>
+// 与桌面客户端相同的 VideoRoom 流程:
+// publisher handle 发布本地流(1 路上行),对每个远端 publisher 各建一个
+// subscriber handle(N-1 路下行),SDP/ICE 协商全部由 janus.js 封装。
+'use strict';
+let janus = null, pubHandle = null;
+let camOn = true, micOn = true;
+const subHandles = {};   // feedId -> subscriber handle
+let myRoom = 0, privateId = 0;
+
+// 默认用当前页面的 host 作为 Janus 地址(Tailscale IP 打开页面时自动正确)
+document.getElementById('server').value = 'ws://' + location.hostname + ':8188';
+
+function setStatus(t) { document.getElementById('status').textContent = t; }
+
+function addTile(id, name) {
+  if (document.getElementById('tile-' + id)) return;
+  const d = document.createElement('div');
+  d.className = 'tile'; d.id = 'tile-' + id;
+  // muted+playsinline:移动端自动播放策略要求;本地预览必须静音防啸叫
+  d.innerHTML = '<video id="video-' + id + '" autoplay playsinline ' +
+                (id === 'local' ? 'muted' : '') + '></video>' +
+                '<div class="name">' + name + '</div>';
+  document.getElementById('grid').appendChild(d);
+}
+function removeTile(id) { const e = document.getElementById('tile-' + id); if (e) e.remove(); }
+function attachTrack(id, track) {
+  const v = document.getElementById('video-' + id);
+  if (!v) return;
+  if (!v.srcObject) v.srcObject = new MediaStream();
+  v.srcObject.addTrack(track);
+}
+
+function join() {
+  const server = document.getElementById('server').value.trim();
+  myRoom = parseInt(document.getElementById('roomId').value, 10);
+  const nick = document.getElementById('nick').value.trim() || ('手机用户' + Math.floor(Math.random() * 1000));
+  if (!myRoom) { setStatus('房间号必须是数字'); return; }
+  document.getElementById('joinBtn').disabled = true;
+
+  Janus.init({ debug: 'warn', callback: () => {
+    janus = new Janus({
+      server: server,
+      success: attachPublisher,
+      error: e => setStatus('连接失败: ' + e),
+      destroyed: () => location.reload()
+    });
+  }});
+
+  function attachPublisher() {
+    janus.attach({
+      plugin: 'janus.plugin.videoroom',
+      success: h => {
+        pubHandle = h;
+        // 先尝试建房(已存在会报 427,忽略),再以 publisher 加入
+        h.send({ message: { request: 'create', room: myRoom, publishers: 16 },
+                 success: () => h.send({ message: { request: 'join', ptype: 'publisher', room: myRoom, display: nick } }) });
+      },
+      error: e => setStatus('attach 失败: ' + e),
+      onmessage: (msg, jsep) => {
+        const ev = msg['videoroom'];
+        if (ev === 'joined') {
+          privateId = msg['private_id'];
+          document.getElementById('login').style.display = 'none';
+          document.getElementById('room').style.display = 'block';
+          addTile('local', nick + '(我)');
+          publishOwnFeed();
+          (msg['publishers'] || []).forEach(p => subscribeTo(p.id, p.display));
+        } else if (ev === 'event') {
+          (msg['publishers'] || []).forEach(p => subscribeTo(p.id, p.display));
+          const gone = msg['unpublished'] || msg['leaving'];
+          if (gone && gone !== 'ok') { removeTile(gone); if (subHandles[gone]) { subHandles[gone].detach(); delete subHandles[gone]; } }
+          if (msg['error']) setStatus(msg['error']);
+        }
+        if (jsep) pubHandle.handleRemoteJsep({ jsep: jsep });  // publish 的 answer
+      },
+      onlocaltrack: (track) => { if (track.kind === 'video') attachTrack('local', track); }
+    });
+  }
+
+  function publishOwnFeed() {
+    // 只发不收(sendonly);接收全部走 subscriber handle
+    pubHandle.createOffer({
+      tracks: [{ type: 'audio', capture: true, recv: false },
+               { type: 'video', capture: true, recv: false }],
+      success: jsep => pubHandle.send({ message: { request: 'publish' }, jsep: jsep }),
+      error: e => setStatus('摄像头/麦克风获取失败: ' + e + '(需 HTTPS 或 Chrome 白名单,见说明)')
+    });
+  }
+
+  function subscribeTo(feedId, display) {
+    if (subHandles[feedId]) return;
+    janus.attach({
+      plugin: 'janus.plugin.videoroom',
+      success: h => {
+        subHandles[feedId] = h;
+        addTile(feedId, display || feedId);
+        h.send({ message: { request: 'join', ptype: 'subscriber', room: myRoom,
+                            feed: feedId, private_id: privateId } });
+      },
+      onmessage: (msg, jsep) => {
+        if (jsep) {  // Janus 的订阅 offer -> 回 answer(start)
+          const h = subHandles[feedId];
+          h.createAnswer({
+            jsep: jsep,
+            tracks: [{ type: 'data' }],  // 纯接收,不采集
+            success: ans => h.send({ message: { request: 'start', room: myRoom }, jsep: ans }),
+            error: e => setStatus('订阅失败: ' + e)
+          });
+        }
+      },
+      onremotetrack: (track, mid, on) => { if (on) attachTrack(feedId, track); }
+    });
+  }
+}
+
+function toggleCam() {
+  camOn = !camOn;
+  // 与桌面端同理:disable 轨道 -> 编码器发黑帧,连接不断
+  pubHandle.webrtcStuff.pc.getSenders().forEach(s => { if (s.track && s.track.kind === 'video') s.track.enabled = camOn; });
+  document.getElementById('camBtn').textContent = '摄像头:' + (camOn ? '开' : '关');
+}
+function toggleMic() {
+  micOn = !micOn;
+  pubHandle.webrtcStuff.pc.getSenders().forEach(s => { if (s.track && s.track.kind === 'audio') s.track.enabled = micOn; });
+  document.getElementById('micBtn').textContent = '麦克风:' + (micOn ? '开' : '关');
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+# VideoRoom 插件:不设 admin_key,允许客户端通过 API 动态创建房间(演示用)
+general: {
+}

@@ -1,0 +1,19 @@
+# Janus VideoRoom SFU 部署(Docker Desktop / WSL2)
+#
+# 网络说明:容器位于 WSL2 NAT 之后,WebRTC 媒体(RTP/RTCP over UDP)必须:
+#   1. 显式映射 UDP 端口段(rtp_port_range 与此处一致);
+#   2. janus.jcfg 里 nat_1_1_mapping 填宿主机 IP,让 ICE 候选携带宿主机地址
+#      而不是容器内网地址 —— 否则客户端 ICE 永远连不通(最常见的 Janus 部署坑)。
+services:
+  janus:
+    image: canyan/janus-gateway:latest
+    container_name: janus
+    restart: unless-stopped
+    ports:
+      - "8188:8188"                  # WebSocket 信令(janus-protocol)
+      - "8088:8088"                  # HTTP REST(调试用)
+      - "20000-20049:20000-20049/udp" # RTP/RTCP 媒体端口段
+    volumes:
+      - ./janus.jcfg:/usr/local/etc/janus/janus.jcfg:ro
+      - ./janus.transport.websockets.jcfg:/usr/local/etc/janus/janus.transport.websockets.jcfg:ro
+      - ./janus.plugin.videoroom.jcfg:/usr/local/etc/janus/janus.plugin.videoroom.jcfg:ro
